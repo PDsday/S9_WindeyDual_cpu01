@@ -1,0 +1,457 @@
+//#############################################################################
+// \file asin.cla
+//
+// \brief  Resolver Decode
+// \author sms
+// \date   Feb 16, 2023
+//
+//  Group:            C2000
+//  Target Family:    F2837xD
+//
+//#############################################################################
+
+//
+// Included Files
+//
+#include "F28x_Project.h"
+#include "drv_adc.h"
+#include "Cpu_interface.h"
+#include "CLAmath.h"
+#include "DebugLed.h"
+#include "cla_cpu1.h"
+//
+// function definitions
+//
+//Task 1 :
+// Description:
+
+
+float frac(float x)
+{
+    long n;
+    n = (long)x;
+    return x - (float)n;
+}
+
+float fabs(float x)
+{
+    if(x < 0.0)
+        x = -x;
+    return x;
+}
+
+void IF_Genalrate(void)
+{
+float Freq = CLAdiv((float)cpu1_to_cla.IF_freq , 100.0);
+IF_theta_f += Freq * CLAdiv(1.0 , (SIN_SYNC_FREQUENCY * 2000.0));
+
+IF_theta_f = frac(IF_theta_f);
+if(IF_theta_f < 0.0)
+    {
+    IF_theta_f = 1.0-(frac(-IF_theta_f));
+    }
+    else
+    {
+        IF_theta_f = frac(IF_theta_f);
+    }
+cla_to_cpu1.IF_theta = (long)(IF_theta_f * 65536.0);
+}
+
+void IIR2(float  buf[][3],float parem[][3])
+{
+    //y(n)       y(n-1)     a1               y(n-2)      a2
+   buf[1][2] = (buf[1][1] * parem[1][1])+ (buf[1][0] * parem[1][2]) \
+    //x(n)        b0               x(n-1)     b1
+    +(buf[0][2] * parem[0][0])+(buf[0][1] * parem[0][1]) \
+    //x(n-2)      b2
+    +(buf[0][0] * parem[0][2] );
+    buf[1][0]=buf[1][1];
+    buf[1][1]=buf[1][2];
+    buf[0][0]=buf[0][1];
+    buf[0][1]=buf[0][2];
+}
+
+//long GetResolverPosition(long cordicx,long cordicy)
+long GetResolverPosition(struct Resolver* Resolver)
+{
+    static long x,y;
+    float se,ce,emsion,v;
+    float cordicx,cordicy;
+    if(Resolver_Dir)//旋变换向
+    {
+    x = Resolver->sin < 0 ? -Resolver->sin : Resolver->sin;
+    y = Resolver->cos < 0 ? -Resolver->cos : Resolver->cos;
+    cordicy = (float)Resolver->cos;
+    cordicx = (float)Resolver->sin;
+    }
+    else
+    {
+    y = Resolver->sin < 0 ? -Resolver->sin : Resolver->sin;
+    x = Resolver->cos < 0 ? -Resolver->cos : Resolver->cos;
+    cordicx = (float)Resolver->cos;
+    cordicy = (float)Resolver->sin;
+    }
+    if(x>y)
+    {
+     if(cordicx<0)
+       {
+         cordicx=-1.0;
+       }
+     else
+       {
+         cordicx=1.0;
+       }
+    cordicy=CLAdiv(cordicy,x);
+    }
+    else
+    {
+         if(cordicy<0)
+       {
+         cordicy=-1.0;
+       }
+     else
+       {
+         cordicy=1.0;
+       }
+    cordicx = CLAdiv(cordicx,y);
+    }
+
+
+    se=CLAsinPU(Resolver->rtheta);
+    ce=CLAcosPU(Resolver->rtheta);
+
+    emsion=cordicy * ce - cordicx * se;
+    emsion= emsion * 0.125;//归一化到PI
+
+    if(emsion > 0.1)
+        emsion = 0.1;
+    else if(emsion < -0.1)
+                emsion = -0.1;
+
+    Resolver->integer += emsion * Resolver->ki;
+    if(Resolver->integer > 1.0)
+    {
+        Resolver->integer = 0;
+    }
+    else if(Resolver->integer < -1.0)
+    {
+        Resolver->integer = 0;
+    }
+    v = Resolver->integer +  emsion * Resolver->kp;
+    //temsudu +=(v*10986-temsudu)/Sudufilt1;
+    //Resolver->SpeedFlt += (v * (12000.0 / 60.0)- Resolver->SpeedFlt) * Resolver->SpeedFltCef;
+    Resolver->SpeedFlt += (v * ((SIN_SYNC_FREQUENCY * 2000.0) * 60.0)- Resolver->SpeedFlt) * Resolver->SpeedFltCef;
+
+    Resolver->rtheta += v;
+
+    if(Resolver->rtheta > 1.0)
+    {
+        //Resolver->rtheta = Resolver->rtheta % 65536;
+        Resolver->rtheta = frac(Resolver->rtheta);
+        Resolver->turns++;
+    }
+    else if(Resolver->rtheta < 0.0)
+    {
+        //Resolver->rtheta=65536-((-Resolver->rtheta) % 65536);
+        Resolver->rtheta=1.0-(frac(-Resolver->rtheta));
+        Resolver->turns--;
+    }
+__mdebugstop();
+    //return rtheta;
+    return (long)(Resolver->rtheta * 65536.0);
+}
+
+__interrupt void Cla1Task1 ( void )
+{
+    //Local Variables
+LED2_ON;
+
+//    LED3_TOGGLE;
+    long sin1,sin2,cos1,cos2;
+    static long ErrDelay1,ErrDelay2;
+    static long SinMax1,SinMax2;
+    static long CosMax1,CosMax2;
+//    static float SinCosApp1,SinCosApp2;
+
+    //Preprocessing
+    __mdebugstop();
+
+    if(! Resolver1.RefInited)
+    {
+        ResolverSinZeroFlt1 = AdcSignal.Z_Ref;
+        ResolverCosZeroFlt1 = AdcSignal.Z_Ref;
+        SinMax1 = 0;
+        CosMax1 = 1;
+//        SinCosApp1 = 1.0;
+
+        Resolver1.RefInited = 1;
+    }
+    if(! Resolver2.RefInited)
+    {
+        ResolverSinZeroFlt2 =  AdcSignal.Z_Ref;
+        ResolverCosZeroFlt2 =  AdcSignal.Z_Ref;
+
+        SinMax2 = 0;
+        CosMax2 = 1;
+//        SinCosApp2 = 1.0;
+
+        Resolver2.RefInited = 1;
+    }
+
+    //if ((EPwm9Regs.TBCTR>EPwm9Regs.CMPA.half.CMPA)&&(EPwm9Regs.TBCTR<(EPwm9Regs.CMPA.half.CMPA+12500)))
+/*
+//adc_a
+    AdcSignal.u_sin1 = AdcaResultRegs.ADCPPB3RESULT.all;
+    AdcSignal.u_sin2 = AdcaResultRegs.ADCPPB4RESULT.all;
+
+//adc_d
+    AdcSignal.u_cos1 = AdcdResultRegs.ADCPPB3RESULT.all;
+    AdcSignal.u_cos2 = AdcdResultRegs.ADCPPB4RESULT.all;
+*/
+    sin1 = AdcaResultRegs.ADCPPB3RESULT.all;
+    sin2 = AdcaResultRegs.ADCPPB4RESULT.all;
+    cos1 = AdcdResultRegs.ADCPPB3RESULT.all;
+    cos2 = AdcdResultRegs.ADCPPB4RESULT.all;
+
+    //AdcSignal.raw_u_cos1 = cos1;
+    //AdcSignal.raw_u_cos2 = cos2;
+
+//    if(EPwm9Regs.TBSTS.bit.CTRDIR)
+    if(EPwm9Regs.TBSTS.bit.CTRDIR == 0)//为了兼容风电极性
+    {
+        AdcSignal.u_sin1 = sin1 - AdcSignal.u_sin1_offset;
+        AdcSignal.u_sin2 = sin2 - AdcSignal.u_sin2_offset;
+        AdcSignal.u_cos1 = cos1 - AdcSignal.u_cos1_offset;
+        AdcSignal.u_cos2 = cos2 - AdcSignal.u_cos2_offset;
+        //EALLOW;
+        /*AdcaRegs.ADCPPB3CONFIG.bit.TWOSCOMPEN = 1;
+        AdcaRegs.ADCPPB4CONFIG.bit.TWOSCOMPEN = 1;
+        AdcdRegs.ADCPPB3CONFIG.bit.TWOSCOMPEN = 1;
+        AdcdRegs.ADCPPB4CONFIG.bit.TWOSCOMPEN = 1;*/
+        //EDIS;
+    }
+    else
+    {
+        AdcSignal.u_sin1 = -sin1 + AdcSignal.u_sin1_offset;
+        AdcSignal.u_sin2 = -sin2 + AdcSignal.u_sin2_offset;
+        AdcSignal.u_cos1 = -cos1 + AdcSignal.u_cos1_offset;
+        AdcSignal.u_cos2 = -cos2 + AdcSignal.u_cos2_offset;
+        //EALLOW;
+        /*AdcaRegs.ADCPPB3CONFIG.bit.TWOSCOMPEN = 0;
+        AdcaRegs.ADCPPB4CONFIG.bit.TWOSCOMPEN = 0;
+        AdcdRegs.ADCPPB3CONFIG.bit.TWOSCOMPEN = 0;
+        AdcdRegs.ADCPPB4CONFIG.bit.TWOSCOMPEN = 0;*/
+        //EDIS;
+    }
+/*
+    Resolver1.cos = AdcSignal.u_cos1;
+    Resolver1.sin = AdcSignal.u_sin1;
+    Resolver2.cos = AdcSignal.u_cos2;
+    Resolver2.sin = AdcSignal.u_sin2;
+*/
+__mdebugstop();
+    si1[0][2] = AdcSignal.u_sin1;
+    IIR2(si1,vfp);
+    sin1 = si1[1][2];
+    cs1[0][2] = AdcSignal.u_cos1;
+    IIR2(cs1,vfp);
+    cos1 = cs1[1][2];
+
+    si2[0][2] = AdcSignal.u_sin2;
+    IIR2(si2,vfp);
+    sin2 = si2[1][2];
+    cs2[0][2] = AdcSignal.u_cos2;
+    IIR2(cs2,vfp);
+    cos2 = cs2[1][2];
+
+
+    Resolver1.sin = sin1;
+    Resolver1.cos = cos1 * SinCosApp1;
+    Resolver2.sin = sin2;
+    Resolver2.cos = cos2 * SinCosApp2;
+__mdebugstop();
+
+    if(cla_to_cpu1.ResolverErr1 == 0)
+    {long theta;
+        //ptr_cla_to_cpu1->Deconde_theta1 =  GetResolverPosition(&Resolver1);
+__mdebugstop();
+       cla_to_cpu1.Decode_theta1_m =  GetResolverPosition(&Resolver1);
+        theta = cla_to_cpu1.Decode_theta1_m * cpu1_to_cla.Motor_Poles1 + cpu1_to_cla.Motor_Angle_Offset1;
+        theta = theta % 65536;
+        cla_to_cpu1.Decode_theta1_e =  theta;
+    }
+    if(cla_to_cpu1.ResolverErr2 == 0)
+    {long theta;
+        //ptr_cla_to_cpu1->Deconde_theta2 =  GetResolverPosition(&Resolver2);
+        cla_to_cpu1.Decode_theta2_m = GetResolverPosition(&Resolver2);
+        theta = cla_to_cpu1.Decode_theta2_m * cpu1_to_cla.Motor_Poles2 + cpu1_to_cla.Motor_Angle_Offset2;
+        theta = theta % 65536;
+        cla_to_cpu1.Decode_theta2_e = theta;
+    }
+
+__mdebugstop();
+
+    //零点检测及补偿
+    float cef = 1 / 12000.0;//1s
+    ResolverSinZeroFlt1 += (AdcaResultRegs.ADCRESULT2 - ResolverSinZeroFlt1) * cef;//sin1
+    ResolverSinZeroFlt2 += (AdcaResultRegs.ADCRESULT3 - ResolverSinZeroFlt2) * cef;//sin2
+
+    ResolverCosZeroFlt1 += (AdcdResultRegs.ADCRESULT2 - ResolverCosZeroFlt1) * cef;//sin1
+    ResolverCosZeroFlt2 += (AdcdResultRegs.ADCRESULT3 - ResolverCosZeroFlt2) * cef;//sin2
+    if(AdcSignal.sinOffsetCalEnable)
+    {
+        AdcSignal.u_sin1_offset = ResolverSinZeroFlt1 - AdcSignal.Z_Ref;
+        AdcSignal.u_sin2_offset = ResolverSinZeroFlt2 - AdcSignal.Z_Ref;
+        AdcSignal.u_cos1_offset = ResolverCosZeroFlt1 - AdcSignal.Z_Ref;
+        AdcSignal.u_cos2_offset = ResolverCosZeroFlt2 - AdcSignal.Z_Ref;
+    }
+    else
+    {
+        AdcSignal.u_sin1_offset = 0;
+        AdcSignal.u_sin2_offset = 0;
+        AdcSignal.u_cos1_offset = 0;
+        AdcSignal.u_cos2_offset = 0;
+    }
+
+    //幅值校正
+    static long OldTurns1,OldTurns2;
+    //static long OldAdjTurns1,OldAdjTurns2;
+    if(AdcSignal.sinAppCalEnable)
+    {
+        if(sin1 > SinMax1)
+            SinMax1 = sin1;
+        if(sin2 > SinMax2)
+            SinMax2 = sin2;
+
+        if(cos1 > CosMax1)
+            CosMax1 = cos1;
+        if(sin2 > CosMax2)
+            CosMax2 = cos2;
+
+        if(OldTurns1 - Resolver1.turns > 2 || OldTurns1 - Resolver1.turns < -2)
+        {
+            SinCosApp1 += (((float)SinMax1 / CosMax1) - SinCosApp1)* 0.01;
+            SinMax1 = 0;
+            CosMax1 = 1;
+            //OldAdjTurns1 = OldTurns1;
+            OldTurns1 = Resolver1.turns;
+        }
+
+        if(OldTurns2 - Resolver2.turns > 2 || OldTurns2 - Resolver2.turns < -2)
+        {
+            SinCosApp2 += (((float)SinMax2 / CosMax2) - SinCosApp2) * 0.01;
+            SinMax2 = 0;
+            CosMax2 = 1;
+            //OldAdjTurns2 = OldTurns2;
+        OldTurns2 = Resolver2.turns;
+        }
+
+    }
+    else
+    {
+    SinMax1 = 0;
+    CosMax1 = 1;
+    SinMax2 = 0;
+    CosMax2 = 1;
+//    SinCosApp1 = 1.0;
+//    SinCosApp2 = 1.0;
+    }
+
+
+    //断线检测
+    cef = 1 / 4.0;
+    ResolverSinbkFlt1 += (AdcaResultRegs.ADCRESULT2 - ResolverSinbkFlt1) * cef;//sin1
+    ResolverSinbkFlt2 += (AdcaResultRegs.ADCRESULT3 - ResolverSinbkFlt2) * cef;//sin2
+
+    ResolverCosbkFlt1 += (AdcdResultRegs.ADCRESULT2 - ResolverCosbkFlt1) * cef;//sin1
+    ResolverCosbkFlt2 += (AdcdResultRegs.ADCRESULT3 - ResolverCosbkFlt2) * cef;//sin2
+
+    float ref = (float)AdcSignal.Z_Ref;
+    if(fabs(ResolverSinbkFlt1 - ref) > 1024.0 || fabs(ResolverCosbkFlt1 - ref) > 1024.0 || (Resolver1.sin * Resolver1.sin + Resolver1.cos * Resolver1.cos) < Resolver_Min_App * Resolver_Min_App)
+        {
+        cla_to_cpu1.ResolverErr1 = 1;
+        Resolver1.integer = 0.0;
+        Resolver1.SpeedFlt = 0.0;
+        Resolver1.rtheta = 0.0;
+        Resolver1.RefInited = 0;
+        ErrDelay1 = 6000;
+        }
+        else if(ErrDelay1 == 0)
+            cla_to_cpu1.ResolverErr1 = 0;
+            else
+                ErrDelay1--;
+
+    if(fabs(ResolverSinbkFlt2 - ref) > 1024.0 || fabs(ResolverCosbkFlt2 - ref) > 1024.0 || (Resolver2.sin * Resolver2.sin + Resolver2.cos * Resolver2.cos) < Resolver_Min_App * Resolver_Min_App)
+        {
+        cla_to_cpu1.ResolverErr2 = 1;
+        Resolver2.integer = 0.0;
+        Resolver2.integer = 0.0;
+        Resolver2.SpeedFlt = 0.0;
+        Resolver2.RefInited = 0;
+        ErrDelay2 = 6000;
+        }
+        else if(ErrDelay2 == 0)
+            cla_to_cpu1.ResolverErr2 = 0;
+            else
+                ErrDelay2--;
+
+    AdcaRegs.ADCINTFLGCLR.bit.ADCINT2 = 1;
+
+    //EALLOW;
+    //AdcaRegs.ADCINTSEL1N2.bit.INT2E = 0;
+    //AdcaRegs.ADCINTFLGCLR.bit.ADCINT2 = 1;
+
+    //Cla1Regs.MICLR.bit.INT1 = 1;
+    //AdcaRegs.ADCINTSEL1N2.bit.INT2E = 1;
+
+    //EDIS;
+__mdebugstop();
+
+    IF_Genalrate();//变频器角度生成
+//LED3_TOGGLE;
+LED2_OFF;
+
+    __mnop();
+    __mnop();
+    __mnop();
+
+}
+
+interrupt void Cla1Task2 ( void )
+{
+
+}
+
+interrupt void Cla1Task3 ( void )
+{
+
+}
+
+interrupt void Cla1Task4 ( void )
+{
+
+}
+
+interrupt void Cla1Task5 ( void )
+{
+
+}
+
+interrupt void Cla1Task6 ( void )
+{
+
+}
+
+interrupt void Cla1Task7 ( void )
+{
+
+}
+
+interrupt void Cla1Task8 ( void )
+{
+
+}
+
+//
+// End of file
+//
