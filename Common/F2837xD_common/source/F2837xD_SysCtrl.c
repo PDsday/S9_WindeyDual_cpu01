@@ -610,8 +610,10 @@ void InitSysPll(Uint16 clock_source, Uint16 imult, Uint16 fmult, Uint16 divsel)
     //
     // Configure for watchdog reset and to run at max frequency
     //
-    WdRegs.SCSR.all = 0x0;
-    WdRegs.WDCR.all = 0x28;
+    /* 2026-12: 彻底关闭片上软件看门狗 */
+    /* 只清 WDENINT(bit1)，保留 WDOVERRIDE(bit0)=1，再写 WDDIS=1 关狗 */
+    WdRegs.SCSR.all &= ~0x0002;
+    WdRegs.WDCR.all = 0x0068 | (WdRegs.WDCR.all & 0x0007);
 
     //
     // This bit is reset only by power-on-reset (POR) and will not be cleared
@@ -640,8 +642,8 @@ void InitSysPll(Uint16 clock_source, Uint16 imult, Uint16 fmult, Uint16 divsel)
     WdRegs.WDKEY.bit.WDKEY = 0x55;
     WdRegs.WDKEY.bit.WDKEY = 0xAA;
 
-    WDCR |= 0x28;                     // Setup WD key--KEY bits always read 0
-    WdRegs.WDCR.all = WDCR;
+    /* 2026-12: 不再恢复看门狗为开启 —— 保持关闭(WDDIS=1) */
+    WdRegs.WDCR.all = 0x0068 | (WdRegs.WDCR.all & 0x0007);
     WdRegs.WDWCR.all = WDWCR;
     WdRegs.SCSR.all = SCSR & 0xFFFE;  // Mask write to bit 0 (W1toClr)
 
