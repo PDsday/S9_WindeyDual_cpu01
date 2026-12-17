@@ -208,6 +208,7 @@ void TaskInit(void)
 interrupt void  CpuTimer2Task(void)          //调用在低速层中执行的函数
 {
     EINT;   // Enable Global interrupt INTM
+    ServiceDog();       /* 2026-12: feed WD periodically (verify test) */
     Rs485DataProc();    //移到cputimer2中断中调用
 
     CpuTimer2.InterruptCount++;

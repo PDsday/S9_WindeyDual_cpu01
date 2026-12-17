@@ -293,9 +293,14 @@ main(void)
 #ifdef _STANDALONE
 #ifdef _FLASH
     //
-    //  Send boot command to allow the CPU02 application to begin execution
+    //  只有没有仿真器连接时才由 CPU1 发 boot 命令启动 CPU2（脱机运行）。
+    //  仿真器连接时 RESC.TRSTn_pin_status=1，跳过这一步，
+    //  这样 CCS 可以单独加载/运行/调试 CPU1 与 CPU2。
     //
-    IPCBootCPU2(C1C2_BROM_BOOTMODE_BOOT_FROM_FLASH);
+    if(CpuSysRegs.RESC.bit.TRSTn_pin_status == 0)
+    {
+        IPCBootCPU2(C1C2_BROM_BOOTMODE_BOOT_FROM_FLASH);
+    }
 #else
     //
     //  Send boot command to allow the CPU02 application to begin execution
