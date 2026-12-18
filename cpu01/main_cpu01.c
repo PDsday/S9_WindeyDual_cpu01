@@ -102,7 +102,6 @@ void CLA_initCpuXCla1(void);
 
 unsigned long  HotResetFlag;//禁止初始化！！
 unsigned int HotResetCnt;//禁止初始化！！
-
 //
 // Main
 //
@@ -126,7 +125,6 @@ main(void)
 // This example function is found in the F2837xD_SysCtrl.c file.
 //
     InitSysCtrl();
-
 //
 // Step 2. Initialize GPIO:
 // This example function is found in the F2837xD_SysCtrl.c file and
@@ -520,6 +518,8 @@ main(void)
             Motor2.ErrFlag.bit.MotorOverHeat = 0;
             }
 
+
+        Reset_SCI_Device();
     }
 }
 
@@ -568,6 +568,7 @@ __interrupt void CPU02toCPU01IPC0IntHandler (void)
 //                else
 //                {
                     WritePara((unsigned int)IpcRegs.IPCRECVADDR,(unsigned int)IpcRegs.IPCRECVDATA);
+                    IPC_Request_SCI_FOR_CPU2((unsigned int)IpcRegs.IPCRECVADDR,(unsigned int)IpcRegs.IPCRECVDATA);
 //                    }
 
                 break;

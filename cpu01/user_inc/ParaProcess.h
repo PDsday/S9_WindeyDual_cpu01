@@ -21,5 +21,7 @@ unsigned int	HSDTIMELOWLIMIT;
 extern  unsigned int    SysParaTable[SYS_PARA_LEN];
 extern unsigned int    RefreshFlag;  //数据刷新标志    1 需要刷新 0 不需要刷新
 
+void NotifyCpu1SysParaChanged(unsigned int ParaID);
+
 #endif
 

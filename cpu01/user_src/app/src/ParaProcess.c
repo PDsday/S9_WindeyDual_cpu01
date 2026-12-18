@@ -7,6 +7,7 @@
 #include "MotorCtrl.h"
 #include "cla_cpu1.h"
 
+
 unsigned int	RefreshFlag=0;	//数据刷新标志	1 需要刷新 0 不需要刷新
 unsigned int	UpDateFlag=0;	//参数更改标志	0 参数未更改 1 参数已更改
 unsigned int	UpDateParaID=0;	//待更改参数ID	
@@ -394,6 +395,7 @@ void	CalculPara(unsigned int ParaID)
         case NL_COMP_N: //  表贴无传感负向位置补偿
             ReadPara(NL_COMP_N) = 10000;
             break;*/
+
 		default:
             //MTPACal();
             break;

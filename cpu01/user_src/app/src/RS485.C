@@ -10,6 +10,7 @@
 #include "Spi_Flash.h"
 
 #include "ChargeCom_Init.h"
+#include "Cpu02Init.h"
 
 interrupt void 	RS485RXINTA_ISR(void);         	// SCIA		RXINT
 interrupt void 	RS485TXINTA_ISR(void);         	// SCIA	TXINT
@@ -27,6 +28,8 @@ unsigned int	Rs485RxOverTimer=0,Rs485OverTime=4;
 enum RS485dir{RS485_DIR_T = 0,RS485_DIR_R = 1};//输出高电平为接收
 #define GPIO_NUM_485RDE_OUT   83//RDE1 ok
 #define GPIO_485DIR_PIN   GpioDataRegs.GPCDAT.bit.GPIO83 //RDE1 ok
+
+
 
 void	InitSci(void)
 {	
@@ -102,11 +105,15 @@ void	InitSci(void)
 	PieCtrlRegs.PIEIER9.bit.INTx2 = 1;				//SCIA	TX
 	
 	IER |= M_INT9;       						//允许系统中断 SCI
+
 	EDIS;		
 }
 
 void	Rs485Reset(void)
 {	
+	if (SCIA_CONTROL_OLD == SCI_OWNER_CPU2)
+		return;
+
 	SciaRegs.SCICTL1.bit.SWRESET = 0;			//RESET SCI
 	SciaRegs.SCICTL1.bit.SWRESET = 1;			//RESET=1,重新使能SCI
 
@@ -359,6 +366,9 @@ unsigned int	Rs485FrameProc(void)//数据帧处理 1：需要返回	0：无需返回
 void	Rs485Trans(void)
 {
 	unsigned int	i;
+
+	if (SCIA_CONTROL_OLD == SCI_OWNER_CPU2)
+		return;
 	GPIO_485DIR_PIN = RS485_DIR_T;  //置为发送模式
 
 	//FIFO发送方式
@@ -376,7 +386,8 @@ void	Rs485Trans(void)
 
 void	Rs485DataProc(void)				//数据帧处理
 {
-	
+	if (SCIA_CONTROL_OLD == SCI_OWNER_CPU2)
+		return;
 
 	Rs485OverTimeProc();
 	if(Rs485FrameProc())

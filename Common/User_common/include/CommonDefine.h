@@ -518,7 +518,7 @@
 #define ARM_RESERVE_PARA_825            825 //  ARM预留用参数_825
 #define CURRENT_ACTUAL_VALUE            826 //  未经滤波的电流值
 #define VELOCITY_SENSOR_ACTUAL_VALUE    827 //  未经滤波的速度值
-#define ARM_RESERVE_PARA_828            828 //  ARM预留用参数_828
+#define DIAL_SWITCH_Addr                828 //  拨码开关
 #define ARM_RESERVE_PARA_829            829 //  ARM预留用参数_829
 #define ARM_RESERVE_PARA_830            830 //  ARM预留用参数_830
 #define ARM_RESERVE_PARA_831            831 //  ARM预留用参数_831
